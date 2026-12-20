@@ -5,7 +5,7 @@ import multer from 'multer';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { chunkText, demoReply } from './demo.js';
 import { runLlmAnalysis } from './analysis.js';
-import { analyzeDeterministic } from './skills.js';
+import { analyzeDeterministic, extractSkills } from './skills.js';
 import { findProvider, getProviders } from './providers.js';
 
 const app = express();
@@ -116,13 +116,73 @@ app.post('/api/analyze', async (req: Request, res: Response) => {
   if (jobDescription.length < 80) {
     return res.status(400).json({ error: { code: 'jd_too_short', message: 'Paste the full job description before analysing.' } });
   }
+  // Plain JSON for API clients; SSE progress when the web UI asks for it
+  // (Accept: text/event-stream) so each analysis stage reports real counts
+  // as it completes instead of the frontend guessing with a timer.
+  const wantsStream = (req.headers.accept ?? '').includes('text/event-stream');
+  if (!wantsStream) {
+    try {
+      const deterministic = analyzeDeterministic(resumeText, jobDescription);
+      const { analysis, meta } = await runLlmAnalysis(resumeText, jobDescription, deterministic, body.provider, body.model);
+      return res.json({ deterministic, analysis, meta, analyzedAt: new Date().toISOString() });
+    } catch (err) {
+      console.error('[analyze] error', err);
+      return res.status(500).json({ error: { code: 'analyze_failed', message: 'Analysis failed. Please try again.' } });
+    }
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+  let closed = false;
+  res.on('close', () => { closed = true; });
+
+  const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
+  // Brief pacing so each completed stage is readable in the UI; the work
+  // itself is real and the final stage waits for the model/demo analysis.
+  const pace = () => sleep(430);
+  let step = 0;
+  const progress = (status: 'active' | 'done', detail?: string) => {
+    if (!closed) sendEvent(res, 'progress', { step, status, detail });
+  };
+
   try {
+    step = 0; progress('active');
+    await pace();
+    progress('done', `${words(resumeText)} words read`);
+
+    step = 1; progress('active');
+    const resumeSkills = extractSkills(resumeText);
+    await pace();
+    progress('done', `${resumeSkills.length} skills found, with evidence`);
+
+    step = 2; progress('active');
+    await pace();
+    progress('done', `${words(jobDescription)} words read`);
+
+    step = 3; progress('active');
     const deterministic = analyzeDeterministic(resumeText, jobDescription);
+    await pace();
+    progress('done', `${deterministic.matched.length} matched · ${deterministic.missing.length} missing of ${deterministic.jdSkillCount} asked for`);
+
+    step = 4; progress('active');
+    await pace();
+    progress('done', deterministic.score === null ? 'No score — no JD skills detected' : `Score ${deterministic.score}% · computed in code`);
+
+    step = 5; progress('active');
     const { analysis, meta } = await runLlmAnalysis(resumeText, jobDescription, deterministic, body.provider, body.model);
-    return res.json({ deterministic, analysis, meta, analyzedAt: new Date().toISOString() });
+    progress('done', meta.mode === 'demo' ? 'Demo analysis written' : `Written by ${meta.model}`);
+    if (!closed) {
+      sendEvent(res, 'result', { deterministic, analysis, meta, analyzedAt: new Date().toISOString() });
+      res.end();
+    }
   } catch (err) {
     console.error('[analyze] error', err);
-    return res.status(500).json({ error: { code: 'analyze_failed', message: 'Analysis failed. Please try again.' } });
+    if (!closed) {
+      sendEvent(res, 'error', { code: 'analyze_failed', message: 'Analysis failed at this step. Please try again.', step });
+      res.end();
+    }
   }
 });
 

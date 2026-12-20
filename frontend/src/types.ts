@@ -25,6 +25,7 @@ export interface AnalysisResult {
   meta: { mode: 'live' | 'demo'; provider: string; model: string; note?: string };
   analyzedAt: string;
 }
+export interface AnalysisProgress { step: number; status: 'active' | 'done'; detail?: string; }
 export interface HistoryEntry {
   id: string; title: string; score: number | null; createdAt: number;
   resumeText: string; jobDescription: string; result: AnalysisResult;

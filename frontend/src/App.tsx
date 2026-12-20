@@ -4,7 +4,7 @@ import {
   History, Loader2, Moon, ShieldCheck, Square, Sun, Trash2, Upload, X,
 } from 'lucide-react';
 import { AnimatePresence, MotionConfig, animate, motion, useReducedMotion } from 'motion/react';
-import { analyzeResume, ChatError, fetchProviders, parseResumePdf, streamChat } from './api';
+import { analyzeResume, AnalysisError, ChatError, fetchProviders, parseResumePdf, streamChat } from './api';
 import Markdown from './components/Markdown';
 import { SAMPLE_JD, SAMPLE_RESUME } from './sample';
 import type { AnalysisResult, ChatMessage, HistoryEntry, Provider } from './types';
@@ -97,36 +97,119 @@ function CountUp({ value }: { value: number | null }) {
   return <>{display === null ? '—' : display}</>;
 }
 
-const ANALYSING_STEPS = ['Reading your resume', 'Matching skills against the JD', 'Scoring in code', 'Writing the verdict'];
+const ANALYSING_STEPS = [
+  'Reading your resume',
+  'Extracting skills & evidence',
+  'Reading the job description',
+  'Matching skills against the role',
+  'Scoring the fit',
+  'Writing verdict, rewrites & interview questions',
+];
 
-function AnalysingState() {
-  const [step, setStep] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setStep((s) => Math.min(s + 1, ANALYSING_STEPS.length - 1)), 1100);
-    return () => clearInterval(t);
-  }, []);
+interface AnalysingProps {
+  /** Index of the active step; ANALYSING_STEPS.length when all complete. */
+  step: number;
+  details: Record<number, string>;
+  failedStep: number | null;
+  error: string;
+  demo: boolean;
+  onRetry: () => void;
+}
+
+function AnalysingState({ step, details, failedStep, error, demo, onRetry }: AnalysingProps) {
+  const reduce = useReducedMotion();
+  const failed = failedStep !== null;
+  const complete = !failed && step >= ANALYSING_STEPS.length;
+  const doneCount = failed ? failedStep : Math.min(step, ANALYSING_STEPS.length);
+  const pct = Math.round((doneCount / ANALYSING_STEPS.length) * 100);
   return (
     <motion.div
       className="analysing" role="status" aria-label="Analysing"
       initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
     >
-      <p className="mono-label">Preparing your report</p>
-      <ol className="analysing-steps">
-        {ANALYSING_STEPS.map((label, i) => (
-          <li key={label} className={i < step ? 'done' : i === step ? 'active' : ''}>
-            <span className="step-mark">{i < step ? <Check size={13} /> : String(i + 1).padStart(2, '0')}</span>
-            {label}
-          </li>
-        ))}
-      </ol>
-      <div className="skeleton" aria-hidden="true">
-        <div className="sk sk-score" />
-        <div className="sk sk-line w80" />
-        <div className="sk sk-line w60" />
-        <div className="sk sk-line w90" />
-        <div className="sk sk-line w45" />
+      <div className="section-head">
+        <span className="section-index">02</span>
+        <h2>{failed ? 'The report stalled' : complete ? 'Report ready' : 'Preparing your report'}</h2>
+        <span className="section-aside">{demo ? 'Demo analysis' : 'Live analysis'}</span>
       </div>
+      <p className="analysing-lede">
+        {failed
+          ? 'One stage did not finish. Nothing was stored — try again.'
+          : 'Setting your report line by line — every count below is real, computed as each stage completes.'}
+      </p>
+      <div className="analysing-progress" aria-hidden="true">
+        <motion.div
+          className="analysing-progress-fill"
+          initial={false}
+          animate={{ width: `${failed ? pct : complete ? 100 : Math.max(pct, 6)}%` }}
+          transition={{ duration: reduce ? 0 : 0.6, ease: [0.22, 1, 0.36, 1] }}
+        />
+      </div>
+      <ol className="analysing-steps">
+        {ANALYSING_STEPS.map((label, i) => {
+          const state = failed && i === failedStep ? 'failed'
+            : i < step || complete ? 'done'
+            : i === step && !failed ? 'active' : 'todo';
+          return (
+            <motion.li
+              key={label} className={state}
+              initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: reduce ? 0 : i * 0.08, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <span className="step-mark">
+                {state === 'done' ? (
+                  <motion.span
+                    className="step-check"
+                    initial={reduce ? false : { scale: 0.4, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ type: 'spring', stiffness: 500, damping: 22 }}
+                  >
+                    <Check size={13} />
+                  </motion.span>
+                ) : state === 'active' ? (
+                  <Loader2 size={14} className="spin" />
+                ) : state === 'failed' ? (
+                  <X size={13} />
+                ) : (
+                  String(i + 1).padStart(2, '0')
+                )}
+              </span>
+              <span className="step-copy">
+                <span className="step-label">
+                  {label}
+                  {i === ANALYSING_STEPS.length - 1 && demo && <span className="step-tag">demo</span>}
+                  {state === 'active' && (
+                    <span className="step-dots" aria-hidden="true"><i /><i /><i /></span>
+                  )}
+                </span>
+                <AnimatePresence>
+                  {details[i] && state === 'done' && (
+                    <motion.span
+                      className="step-detail"
+                      initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                      transition={{ duration: reduce ? 0 : 0.35 }}
+                    >
+                      {details[i]}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </span>
+              <span className="step-state">
+                {state === 'done' ? 'Done' : state === 'active' ? 'Working' : state === 'failed' ? 'Failed' : ''}
+              </span>
+            </motion.li>
+          );
+        })}
+      </ol>
+      {failed && (
+        <div className="analysing-error" role="alert">
+          <p>{error}</p>
+          <button type="button" className="secondary-btn" onClick={onRetry}>
+            Try again <ArrowRight size={15} />
+          </button>
+        </div>
+      )}
     </motion.div>
   );
 }
@@ -143,6 +226,9 @@ export default function App() {
   const [pdfName, setPdfName] = useState('');
   const [parsing, setParsing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
+  const [analysisStep, setAnalysisStep] = useState(0);
+  const [stepDetails, setStepDetails] = useState<Record<number, string>>({});
+  const [failedStep, setFailedStep] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>(loadHistory);
@@ -212,11 +298,26 @@ export default function App() {
   async function runAnalysis() {
     setAnalyzing(true);
     setError('');
+    setFailedStep(null);
+    setAnalysisStep(0);
+    setStepDetails({});
     if (window.innerWidth < 921) {
       resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     try {
-      const res = await analyzeResume({ resumeText, jobDescription, provider: providerId, model: modelId });
+      const res = await analyzeResume(
+        { resumeText, jobDescription, provider: providerId, model: modelId },
+        (p) => {
+          if (p.status === 'active') setAnalysisStep(p.step);
+          if (p.status === 'done') {
+            if (p.detail) setStepDetails((d) => ({ ...d, [p.step]: p.detail as string }));
+            setAnalysisStep(p.step + 1);
+          }
+        },
+      );
+      // Show every stage checked before the report replaces the sequence.
+      setAnalysisStep(ANALYSING_STEPS.length);
+      await new Promise((r) => setTimeout(r, 750));
       setResult(res);
       setChat([]);
       const firstLine = jobDescription.split('\n').find((l) => l.trim().length > 8)?.trim() ?? 'Job analysis';
@@ -232,9 +333,10 @@ export default function App() {
       const next = [entry, ...history].slice(0, 12);
       setHistory(next);
       localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+      setAnalyzing(false);
     } catch (err) {
+      setFailedStep(err instanceof AnalysisError ? err.step : 0);
       setError(err instanceof ChatError ? err.message : 'Analysis failed. Please try again.');
-    } finally {
       setAnalyzing(false);
     }
   }
@@ -243,6 +345,8 @@ export default function App() {
     setResumeText(entry.resumeText);
     setJobDescription(entry.jobDescription);
     setResult(entry.result);
+    setFailedStep(null);
+    setError('');
     setChat([]);
     setPdfName('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -444,7 +548,7 @@ export default function App() {
           />
           <p className="char-count">{jobDescription.trim().length} characters</p>
 
-          {error && <p className="error" role="alert">{error}</p>}
+          {error && failedStep === null && <p className="error" role="alert">{error}</p>}
 
           <motion.button
             type="button" className="primary-btn" onClick={() => void runAnalysis()} disabled={!canAnalyze}
@@ -479,8 +583,16 @@ export default function App() {
 
         <section className="results" aria-label="Results" ref={resultsRef}>
           <AnimatePresence mode="wait">
-          {analyzing ? (
-            <AnalysingState key="analysing" />
+          {analyzing || failedStep !== null ? (
+            <AnalysingState
+              key="analysing"
+              step={analysisStep}
+              details={stepDetails}
+              failedStep={failedStep}
+              error={error}
+              demo={demoMode}
+              onRetry={() => void runAnalysis()}
+            />
           ) : !result ? (
             <motion.div
               key="empty" className="empty-state"

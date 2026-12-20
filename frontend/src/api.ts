@@ -1,4 +1,4 @@
-import type { AnalysisResult, Provider } from './types';
+import type { AnalysisProgress, AnalysisResult, Provider } from './types';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
@@ -119,22 +119,74 @@ export async function parseResumePdf(file: File): Promise<{ text: string; pages:
   return (await res.json()) as { text: string; pages: number };
 }
 
-export async function analyzeResume(input: {
-  resumeText: string;
-  jobDescription: string;
-  provider: string;
-  model: string;
-}): Promise<AnalysisResult> {
+export class AnalysisError extends ChatError {
+  step: number;
+  constructor(code: string, message: string, step: number) {
+    super(code, message);
+    this.step = step;
+  }
+}
+
+/**
+ * Analyse with real stage progress: the backend streams SSE `progress`
+ * events (with actual word/skill counts) as each stage completes, then a
+ * final `result` event. Resolves only when the result arrives.
+ */
+export async function analyzeResume(
+  input: { resumeText: string; jobDescription: string; provider: string; model: string },
+  onProgress?: (p: AnalysisProgress) => void,
+): Promise<AnalysisResult> {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/api/analyze`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify(input),
     });
   } catch {
-    throw new ChatError('backend_unreachable', 'Could not reach the backend. Make sure it is running, then try again.');
+    throw new AnalysisError('backend_unreachable', 'Could not reach the backend. Make sure it is running, then try again.', 0);
   }
-  if (!res.ok) throw await errorFromResponse(res, 'Analysis failed. Please try again.');
-  return (await res.json()) as AnalysisResult;
+  if (!res.ok) {
+    const err = await errorFromResponse(res, 'Analysis failed. Please try again.');
+    throw new AnalysisError(err.code, err.message, 0);
+  }
+  if (!res.body) throw new AnalysisError('no_stream', 'The server did not return a stream. Please try again.', 0);
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let result: AnalysisResult | null = null;
+
+  const handleFrame = (frame: string) => {
+    let event = 'message';
+    let data = '';
+    for (const line of frame.split('\n')) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      if (line.startsWith('data:')) data += line.slice(5).trim();
+    }
+    if (!data) return;
+    let parsed: Record<string, unknown>;
+    try { parsed = JSON.parse(data) as Record<string, unknown>; } catch { return; }
+    if (event === 'progress') onProgress?.(parsed as unknown as AnalysisProgress);
+    else if (event === 'result') result = parsed as unknown as AnalysisResult;
+    else if (event === 'error') {
+      throw new AnalysisError(
+        String(parsed.code || 'analyze_failed'),
+        String(parsed.message || 'Analysis failed. Please try again.'),
+        typeof parsed.step === 'number' ? parsed.step : 0,
+      );
+    }
+  };
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split('\n\n');
+    buffer = frames.pop() ?? '';
+    for (const frame of frames) handleFrame(frame);
+  }
+  if (buffer.trim()) handleFrame(buffer); // final frame without trailing blank line
+  if (!result) throw new AnalysisError('no_result', 'The analysis ended without a result. Please try again.', 5);
+  return result;
 }
