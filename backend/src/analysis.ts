@@ -139,7 +139,7 @@ async function callModel(provider: Provider, model: string, resume: string, jd: 
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
     console.error(`[analyze] ${provider.id} upstream ${res.status}: ${detail.slice(0, 300)}`);
-    return null;
+    throw new Error(`upstream ${res.status}`);
   }
   const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
   const content = data.choices?.[0]?.message?.content ?? '';
@@ -164,18 +164,25 @@ export async function runLlmAnalysis(
   for (const p of providers) if (!ordered.includes(p)) ordered.push(p);
 
   for (const provider of ordered) {
-    const model =
-      provider === requested && requestedModel && provider.models.some((m) => m.id === requestedModel)
-        ? requestedModel
-        : provider.models[0].id;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const analysis = await callModel(provider, model, resume, jd, det);
-        if (analysis) {
-          return { analysis, meta: { mode: 'live', provider: provider.id, model } };
+    // Requested model first, then the provider's other models — free-tier
+    // model IDs get retired/rate-limited often, so one dead ID must not
+    // sink the whole provider.
+    const modelIds = provider.models.map((m) => m.id);
+    if (provider === requested && requestedModel && modelIds.includes(requestedModel)) {
+      modelIds.sort((a, b) => (a === requestedModel ? -1 : b === requestedModel ? 1 : 0));
+    }
+    for (const model of modelIds) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const analysis = await callModel(provider, model, resume, jd, det);
+          if (analysis) {
+            return { analysis, meta: { mode: 'live', provider: provider.id, model } };
+          }
+          // null = unusable JSON; loop retries once, then next model
+        } catch (err) {
+          console.error(`[analyze] ${provider.id}/${model} attempt ${attempt + 1} failed`, err);
+          break; // upstream error (e.g. retired model) — try next model
         }
-      } catch (err) {
-        console.error(`[analyze] ${provider.id} attempt ${attempt + 1} failed`, err);
       }
     }
   }

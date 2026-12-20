@@ -49,9 +49,9 @@ export function getProviders(): Provider[] {
       apiKey: openRouterKey,
       configured: Boolean(openRouterKey),
       models: modelList(process.env.OPENROUTER_MODELS, [
-        { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (free)' },
-        { id: 'qwen/qwen3-coder:free', label: 'Qwen3 Coder (free)' },
-        { id: 'deepseek/deepseek-chat-v3-0324:free', label: 'DeepSeek V3 (free)' },
+        { id: 'z-ai/glm-5.3:free', label: 'GLM 5.3 (free)' },
+        { id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B (free)' },
+        { id: 'nvidia/nemotron-3.5-super-vl:free', label: 'Nemotron 3.5 Super (free)' },
       ]),
       extraHeaders: {
         'HTTP-Referer': process.env.OPENROUTER_SITE_URL || 'http://localhost:5173',
