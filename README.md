@@ -50,7 +50,7 @@ The model explains; the code decides. Same inputs always produce the same score.
 |---|---|
 | Frontend | React 18, TypeScript, Vite, lucide-react, react-markdown |
 | Backend | Node.js, Express, TypeScript, multer, unpdf |
-| AI models | Llama 3.3 70B / Qwen3 via Groq (free tier), OpenRouter free models fallback |
+| AI models | GPT-OSS 120B / Qwen3.8 via Groq (free tier), OpenRouter free models fallback |
 | Hosting | Vercel (frontend + backend) or Render (backend) — free tiers |
 
 ## Run locally
@@ -74,7 +74,7 @@ Open http://localhost:5173, click **Load sample**, then **Analyse match**. It wo
 1. Create a free key at https://console.groq.com/keys
 2. Copy `backend/.env.example` to `backend/.env`
 3. Set `GROQ_API_KEY=<your key>` in that file (never commit it, never paste it in chat)
-4. Restart the backend — the demo banner disappears and Llama 3.3 70B is selected
+4. Restart the backend — the demo banner disappears and GPT-OSS 120B is selected
 
 Optional: add `OPENROUTER_API_KEY` (https://openrouter.ai/keys) as an automatic fallback.
 
@@ -125,14 +125,14 @@ _Alternative:_ Render free web service with Root Directory `backend`, build `npm
 
 ## Resume bullets (copy-ready)
 
-- Built **HireReady AI**, a full-stack resume & job-match analyzer (React, TypeScript, Node, Express) that computes a reproducible match score in code from a curated skills dictionary and uses open-source LLMs (Llama 3.3 70B via Groq, OpenRouter fallback) for evidence-backed gap analysis, bullet rewrites and interview-question generation.
+- Built **HireReady AI**, a full-stack resume & job-match analyzer (React, TypeScript, Node, Express) that computes a reproducible match score in code from a curated skills dictionary and uses open-source LLMs (GPT-OSS 120B via Groq, OpenRouter fallback) for evidence-backed gap analysis, bullet rewrites and interview-question generation.
 - Designed a hybrid deterministic + LLM architecture: schema-validated structured JSON output with retry and provider fallback, so scores never change between runs and skills are never hallucinated — every matched skill cites resume evidence.
 - Implemented server-side PDF resume parsing (in-memory, privacy-first), SSE streaming chat with resume/JD context, report export, and analysis history; deployed on Vercel free tier with API keys kept server-side.
 - Shipped a mobile-first, accessible UI with dark mode and a no-key demo mode, so the product is fully demoable without API credentials.
 
 ## 30-second interview pitch
 
-> "HireReady AI analyses a resume against a job description. The interesting part is the architecture: I don't let the LLM invent a score. Skill matching and scoring are deterministic code with a transparent formula and evidence for every skill. The open-source model — Llama 3.3 70B on Groq's free tier — only does what it's good at: explaining gaps, rewriting bullets and predicting interview questions, with schema-validated JSON, retry and provider fallback. There's also a streaming chat that knows your resume and the JD. It runs 24/7 on free hosting, and it even works in demo mode with no API key."
+> "HireReady AI analyses a resume against a job description. The interesting part is the architecture: I don't let the LLM invent a score. Skill matching and scoring are deterministic code with a transparent formula and evidence for every skill. The open-source model — GPT-OSS 120B on Groq free tier — only does what it's good at: explaining gaps, rewriting bullets and predicting interview questions, with schema-validated JSON, retry and provider fallback. There's also a streaming chat that knows your resume and the JD. It runs 24/7 on free hosting, and it even works in demo mode with no API key."
 
 ## Screenshots
 

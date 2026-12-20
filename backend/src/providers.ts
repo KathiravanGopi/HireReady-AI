@@ -36,9 +36,9 @@ export function getProviders(): Provider[] {
       apiKey: groqKey,
       configured: Boolean(groqKey),
       models: modelList(process.env.GROQ_MODELS, [
-        { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B' },
-        { id: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B Instant' },
-        { id: 'qwen/qwen3-32b', label: 'Qwen3 32B' },
+        { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B' },
+        { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B' },
+        { id: 'qwen/qwen3.8-27b', label: 'Qwen3.8 27B' },
       ]),
     },
     {

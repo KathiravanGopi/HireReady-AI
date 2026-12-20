@@ -59,7 +59,7 @@ export function demoReply(messages: ChatMessage[], systemPrompt?: string): strin
       '2. Copy `backend/.env.example` to `backend/.env`',
       '3. Paste the key as `GROQ_API_KEY=` and restart the backend',
       '',
-      'Then pick **Llama 3.3 70B** in the model picker and ask me again.',
+      'Then pick **GPT-OSS 120B** in the model picker and ask me again.',
     ].join('\n');
   }
 
