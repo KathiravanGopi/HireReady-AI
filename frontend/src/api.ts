@@ -1,0 +1,140 @@
+import type { AnalysisResult, Provider } from './types';
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+
+export async function fetchProviders(): Promise<Provider[]> {
+  const res = await fetch(`${API_BASE}/api/models`);
+  if (!res.ok) throw new Error(`Backend returned ${res.status}`);
+  const data = (await res.json()) as { providers: Provider[] };
+  return data.providers;
+}
+
+export interface StreamChatOptions {
+  provider: string;
+  model: string;
+  systemPrompt: string;
+  temperature: number;
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  signal: AbortSignal;
+  onDelta: (chunk: string) => void;
+}
+
+export class ChatError extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export async function streamChat(options: StreamChatOptions): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: options.signal,
+      body: JSON.stringify({
+        provider: options.provider,
+        model: options.model,
+        systemPrompt: options.systemPrompt,
+        temperature: options.temperature,
+        messages: options.messages,
+      }),
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    throw new ChatError(
+      'backend_unreachable',
+      'Could not reach the backend. Make sure it is running (npm run dev in the backend folder), then try again.',
+    );
+  }
+
+  if (!res.ok) {
+    let message = `Request failed (${res.status}). Please try again.`;
+    let code = 'request_failed';
+    try {
+      const data = (await res.json()) as { error?: { code?: string; message?: string } };
+      if (data.error?.message) message = data.error.message;
+      if (data.error?.code) code = data.error.code;
+    } catch {
+      // keep friendly default
+    }
+    throw new ChatError(code, message);
+  }
+
+  if (!res.body) throw new ChatError('no_stream', 'The server did not return a stream. Please try again.');
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split('\n\n');
+    buffer = frames.pop() ?? '';
+    for (const frame of frames) {
+      let event = 'message';
+      let data = '';
+      for (const line of frame.split('\n')) {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        if (line.startsWith('data:')) data += line.slice(5).trim();
+      }
+      if (!data) continue;
+      try {
+        const parsed = JSON.parse(data) as { content?: string; code?: string; message?: string };
+        if (event === 'delta' && parsed.content) options.onDelta(parsed.content);
+        if (event === 'error') throw new ChatError(parsed.code || 'stream_error', parsed.message || 'Something went wrong.');
+      } catch (err) {
+        if (err instanceof ChatError) throw err;
+        // ignore malformed frames
+      }
+    }
+  }
+}
+
+async function errorFromResponse(res: Response, fallback: string): Promise<ChatError> {
+  let message = fallback;
+  let code = 'request_failed';
+  try {
+    const data = (await res.json()) as { error?: { code?: string; message?: string } };
+    if (data.error?.message) message = data.error.message;
+    if (data.error?.code) code = data.error.code;
+  } catch { /* keep fallback */ }
+  return new ChatError(code, message);
+}
+
+export async function parseResumePdf(file: File): Promise<{ text: string; pages: number }> {
+  const form = new FormData();
+  form.append('resume', file);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/parse-resume`, { method: 'POST', body: form });
+  } catch {
+    throw new ChatError('backend_unreachable', 'Could not reach the backend. Make sure it is running, then try again.');
+  }
+  if (!res.ok) throw await errorFromResponse(res, 'That PDF could not be read. Paste your resume text instead.');
+  return (await res.json()) as { text: string; pages: number };
+}
+
+export async function analyzeResume(input: {
+  resumeText: string;
+  jobDescription: string;
+  provider: string;
+  model: string;
+}): Promise<AnalysisResult> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  } catch {
+    throw new ChatError('backend_unreachable', 'Could not reach the backend. Make sure it is running, then try again.');
+  }
+  if (!res.ok) throw await errorFromResponse(res, 'Analysis failed. Please try again.');
+  return (await res.json()) as AnalysisResult;
+}

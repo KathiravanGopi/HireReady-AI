@@ -1,0 +1,12 @@
+{
+  "name": "hireready-ai",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Resume & job match analyzer: deterministic skill scoring + open-source LLM analysis.",
+  "scripts": {
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "typecheck": "npm --prefix backend run typecheck && npm --prefix frontend run typecheck"
+  }
+}

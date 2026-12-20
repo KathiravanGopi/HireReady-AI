@@ -1,0 +1,148 @@
+# HireReady AI — Resume & Job Match Analyzer
+
+Upload a resume, paste a job description, and get a **code-computed match score** with evidence, skill gaps, bullet rewrites, likely interview questions, and a built-in chat that knows your resume and the JD.
+
+Built as a full-stack resume project: React + TypeScript frontend, Node + Express backend, and **hosted open-source LLMs** (Llama / Qwen via Groq, with OpenRouter free models as fallback). No local model hosting — it deploys to free hosting and runs 24/7.
+
+**Live demo:** https://hireready-ai-eight.vercel.app (API: https://hireready-ai-api.vercel.app) — runs in demo mode until a Groq key is added to the backend's Vercel env.
+
+![Desktop results](screenshots/v2-desktop-results.png)
+
+## Why the architecture matters
+
+Most "AI resume checkers" ask an LLM for a score, so the number changes every run and skills get invented. HireReady AI splits the work:
+
+```
+Resume (PDF/text) ─┐
+                   ├─► Deterministic layer (code, no LLM)
+Job description ───┘     • Curated skills dictionary with aliases (React.js = React)
+                         • Matched / missing skills, each with resume evidence
+                         • Score = matched JD skill weight ÷ total JD skill weight × 100
+                           (required = 1, "nice to have" = 0.5) — formula shown in the UI
+                                   │
+                                   ▼
+                         LLM layer (open-source model via Groq/OpenRouter)
+                         • Verdict, strengths, gaps, bullet rewrites, interview questions
+                         • Structured JSON, schema-validated, one retry,
+                           provider fallback, template demo if no key
+                                   │
+                                   ▼
+                         Chat panel (SSE streaming, resume + JD as context)
+```
+
+The model explains; the code decides. Same inputs always produce the same score.
+
+## Features
+
+- **Resume input:** PDF upload parsed server-side in memory (never stored) or paste text; sample resume + JD included
+- **Deterministic scoring:** 90+ skill dictionary with aliases, category breakdown, evidence snippet for every matched skill
+- **AI analysis:** verdict, strengths with evidence, gaps with how to close them, before/after bullet rewrites, interview questions with answer pointers
+- **Resume-context chatbot:** streaming answers (SSE) with stop button and markdown rendering
+- **Report export:** copy to clipboard or download as Markdown
+- **History:** past analyses saved in your browser (localStorage)
+- **Demo mode:** fully usable with no API key — score/skills are real, written sections are clearly-labelled templates
+- **Design:** clean minimal product UI, one accent colour, neutral dark mode, mobile-first, smooth transitions
+- **Privacy:** resumes are processed in memory only; nothing is written to disk or a database
+
+## Tech stack
+
+| Layer | Tech |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, lucide-react, react-markdown |
+| Backend | Node.js, Express, TypeScript, multer, unpdf |
+| AI models | Llama 3.3 70B / Qwen3 via Groq (free tier), OpenRouter free models fallback |
+| Hosting | Vercel (frontend + backend) or Render (backend) — free tiers |
+
+## Run locally
+
+```bash
+# Terminal 1 — backend (http://localhost:8787)
+cd backend
+npm install
+npm run dev
+
+# Terminal 2 — frontend (http://localhost:5173)
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173, click **Load sample**, then **Analyse match**. It works immediately in demo mode.
+
+### Add a free Groq key (live AI analysis)
+
+1. Create a free key at https://console.groq.com/keys
+2. Copy `backend/.env.example` to `backend/.env`
+3. Set `GROQ_API_KEY=<your key>` in that file (never commit it, never paste it in chat)
+4. Restart the backend — the demo banner disappears and Llama 3.3 70B is selected
+
+Optional: add `OPENROUTER_API_KEY` (https://openrouter.ai/keys) as an automatic fallback.
+
+## Environment variables
+
+Backend (`backend/.env` locally, host dashboard in production):
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `GROQ_API_KEY` | For live AI | Groq free-tier key (primary provider) |
+| `OPENROUTER_API_KEY` | No | Fallback provider key |
+| `GROQ_MODELS` | No | Comma-separated model override |
+| `OPENROUTER_MODELS` | No | Comma-separated model override |
+| `CORS_ORIGIN` | Production | Your frontend origin(s), comma-separated |
+| `PORT` | No | Backend port (default 8787; hosts set this) |
+
+Frontend:
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `VITE_API_BASE_URL` | Production | Deployed backend URL. Empty locally (Vite proxy) |
+
+## Deploy free (24/7, laptop off)
+
+**Backend on Vercel** (config included in `backend/vercel.json`):
+1. Import this repo in Vercel, set Root Directory to `backend`
+2. Add env vars: `GROQ_API_KEY`, `CORS_ORIGIN=https://your-frontend.vercel.app`
+3. Deploy and copy the backend URL
+
+_Alternative:_ Render free web service with Root Directory `backend`, build `npm install && npm run build`, start `npm start`, same env vars. (Render free instances sleep when idle; Vercel serverless avoids that.)
+
+**Frontend on Vercel:**
+1. Import the same repo as a second project, Root Directory `frontend`
+2. Add env var `VITE_API_BASE_URL=https://your-backend.vercel.app`
+3. Deploy, then update the backend's `CORS_ORIGIN` to the frontend URL and redeploy the backend
+
+> Note for Kathiravan: your Netlify free credits were nearly exhausted, so Vercel is the recommended host for this project.
+
+## API
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/health` | Service + provider status |
+| `GET /api/models` | Providers and models (never exposes keys) |
+| `POST /api/parse-resume` | Multipart PDF → extracted text (in memory only) |
+| `POST /api/analyze` | `{ resumeText, jobDescription, provider, model }` → score, skills, AI sections |
+| `POST /api/chat` | SSE streaming chat with resume/JD context |
+
+## Resume bullets (copy-ready)
+
+- Built **HireReady AI**, a full-stack resume & job-match analyzer (React, TypeScript, Node, Express) that computes a reproducible match score in code from a curated skills dictionary and uses open-source LLMs (Llama 3.3 70B via Groq, OpenRouter fallback) for evidence-backed gap analysis, bullet rewrites and interview-question generation.
+- Designed a hybrid deterministic + LLM architecture: schema-validated structured JSON output with retry and provider fallback, so scores never change between runs and skills are never hallucinated — every matched skill cites resume evidence.
+- Implemented server-side PDF resume parsing (in-memory, privacy-first), SSE streaming chat with resume/JD context, report export, and analysis history; deployed on Vercel free tier with API keys kept server-side.
+- Shipped a mobile-first, accessible UI with dark mode and a no-key demo mode, so the product is fully demoable without API credentials.
+
+## 30-second interview pitch
+
+> "HireReady AI analyses a resume against a job description. The interesting part is the architecture: I don't let the LLM invent a score. Skill matching and scoring are deterministic code with a transparent formula and evidence for every skill. The open-source model — Llama 3.3 70B on Groq's free tier — only does what it's good at: explaining gaps, rewriting bullets and predicting interview questions, with schema-validated JSON, retry and provider fallback. There's also a streaming chat that knows your resume and the JD. It runs 24/7 on free hosting, and it even works in demo mode with no API key."
+
+## Screenshots
+
+| Desktop | Mobile | Dark mode | Chat |
+|---|---|---|---|
+| ![Desktop](screenshots/desktop-results.png) | ![Mobile](screenshots/mobile-results.png) | ![Dark](screenshots/desktop-dark.png) | ![Chat](screenshots/desktop-chat.png) |
+
+## Limitations / next steps
+
+- Skill dictionary is tech-focused; other industries need dictionary expansion
+- Scanned-image PDFs have no extractable text (paste text instead)
+- Free-tier model rate limits apply; OpenRouter fallback softens this
+- Next: accounts + saved reports, ATS keyword density, cover-letter generation
