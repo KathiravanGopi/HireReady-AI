@@ -195,7 +195,7 @@ export async function runLlmAnalysis(
       model: 'demo-analysis',
       note:
         ordered.length === 0
-          ? 'Demo analysis — no model API key configured. The score and skill matching above are real (computed in code); the written sections are generated from templates. Add a free Groq key for live AI analysis.'
+          ? 'Demo analysis — no model API key configured. The score and skill matching above are real (computed in code); the written sections are generated from templates. Add a free Groq, NVIDIA or OpenRouter key for live AI analysis.'
           : 'Live model returned unusable output, so template-based demo sections are shown. The score and skill matching are still computed in code.',
     },
   };

@@ -1,6 +1,6 @@
 export interface ProviderModel { id: string; label: string; }
 export interface Provider {
-  id: string; label: string; description: string; configured: boolean; models: ProviderModel[];
+  id: string; label: string; description: string; configured: boolean; models: ProviderModel[]; chatDefaultModelId?: string;
 }
 export interface SkillHit { name: string; category: string; evidence: string; mentions: number; weight?: number; }
 export interface DeterministicAnalysis {

@@ -2,9 +2,9 @@
 
 Upload a resume, paste a job description, and get a **code-computed match score** with evidence, skill gaps, bullet rewrites, likely interview questions, and a built-in chat that knows your resume and the JD.
 
-Built as a full-stack resume project: React + TypeScript frontend, Node + Express backend, and **hosted open-source LLMs** (Llama / Qwen via Groq, with OpenRouter free models as fallback). No local model hosting — it deploys to free hosting and runs 24/7.
+Built as a full-stack resume project: React + TypeScript frontend, Node + Express backend, and **hosted open-source LLMs** (GPT-OSS via Groq, with NVIDIA Nemotron and OpenRouter free models as fallbacks). No local model hosting — it deploys to free hosting and runs 24/7.
 
-**Live demo:** https://hireready-ai-eight.vercel.app (API: https://hireready-ai-api.vercel.app) — runs in demo mode until a Groq key is added to the backend's Vercel env.
+**Live demo:** https://hireready-ai-eight.vercel.app (API: https://hireready-ai-api.vercel.app) — live AI via Groq, with NVIDIA/OpenRouter fallbacks when their keys are configured; demo mode if no key is set.
 
 ![Desktop results](screenshots/v2-desktop-results.png)
 
@@ -21,7 +21,7 @@ Job description ───┘     • Curated skills dictionary with aliases (Rea
                            (required = 1, "nice to have" = 0.5) — formula shown in the UI
                                    │
                                    ▼
-                         LLM layer (open-source model via Groq/OpenRouter)
+                         LLM layer (open-source model via Groq → NVIDIA → OpenRouter)
                          • Verdict, strengths, gaps, bullet rewrites, interview questions
                          • Structured JSON, schema-validated, one retry,
                            provider fallback, template demo if no key
@@ -42,7 +42,7 @@ The model explains; the code decides. Same inputs always produce the same score.
 - **History:** past analyses saved in your browser (localStorage)
 - **Demo mode:** fully usable with no API key — score/skills are real, written sections are clearly-labelled templates
 - **Design:** clean minimal product UI, one accent colour, neutral dark mode, mobile-first, smooth transitions
-- **Privacy:** resumes are processed in memory only; nothing is written to disk or a database
+- **Privacy:** resumes are processed in memory only; nothing is written to disk or a database. Resume/JD text is sent to the selected AI provider (Groq, NVIDIA or OpenRouter) for analysis — note NVIDIA's free NIM endpoints are a prototyping tier and NVIDIA may record prompts to improve its products.
 
 ## Tech stack
 
@@ -50,7 +50,7 @@ The model explains; the code decides. Same inputs always produce the same score.
 |---|---|
 | Frontend | React 18, TypeScript, Vite, lucide-react, react-markdown |
 | Backend | Node.js, Express, TypeScript, multer, unpdf |
-| AI models | GPT-OSS 120B / Qwen3.8 via Groq (free tier), OpenRouter free models fallback |
+| AI models | GPT-OSS 120B via Groq (primary), Nemotron 3 Ultra 550B via NVIDIA NIM, OpenRouter free models (fallbacks) |
 | Hosting | Vercel (frontend + backend) or Render (backend) — free tiers |
 
 ## Run locally
@@ -76,7 +76,7 @@ Open http://localhost:5173, click **Load sample**, then **Analyse match**. It wo
 3. Set `GROQ_API_KEY=<your key>` in that file (never commit it, never paste it in chat)
 4. Restart the backend — the demo banner disappears and GPT-OSS 120B is selected
 
-Optional: add `OPENROUTER_API_KEY` (https://openrouter.ai/keys) as an automatic fallback.
+Optional fallbacks, tried in order after Groq: `NVIDIA_API_KEY` — free Developer Program key from https://build.nvidia.com (open a Nemotron model page → Get API Key; key starts with `nvapi-`; free endpoints are for prototyping, not production) — then `OPENROUTER_API_KEY` (https://openrouter.ai/keys). NVIDIA models: Nemotron 3 Ultra 550B is the analysis default (large reasoning model — best quality, may be slower); Nemotron 3.5 Lightning 30B is the fast fallback and the default for chat.
 
 ## Environment variables
 
@@ -85,8 +85,10 @@ Backend (`backend/.env` locally, host dashboard in production):
 | Variable | Required | Purpose |
 |---|---|---|
 | `GROQ_API_KEY` | For live AI | Groq free-tier key (primary provider) |
-| `OPENROUTER_API_KEY` | No | Fallback provider key |
+| `NVIDIA_API_KEY` | No | Fallback #1: NVIDIA NIM free-endpoint key (Nemotron) |
+| `OPENROUTER_API_KEY` | No | Fallback #2 provider key |
 | `GROQ_MODELS` | No | Comma-separated model override |
+| `NVIDIA_MODELS` | No | Comma-separated model override |
 | `OPENROUTER_MODELS` | No | Comma-separated model override |
 | `CORS_ORIGIN` | Production | Your frontend origin(s), comma-separated |
 | `PORT` | No | Backend port (default 8787; hosts set this) |
@@ -125,7 +127,7 @@ _Alternative:_ Render free web service with Root Directory `backend`, build `npm
 
 ## Resume bullets (copy-ready)
 
-- Built **HireReady AI**, a full-stack resume & job-match analyzer (React, TypeScript, Node, Express) that computes a reproducible match score in code from a curated skills dictionary and uses open-source LLMs (GPT-OSS 120B via Groq, OpenRouter fallback) for evidence-backed gap analysis, bullet rewrites and interview-question generation.
+- Built **HireReady AI**, a full-stack resume & job-match analyzer (React, TypeScript, Node, Express) that computes a reproducible match score in code from a curated skills dictionary and uses open-source LLMs (GPT-OSS 120B via Groq, with NVIDIA Nemotron and OpenRouter fallbacks) for evidence-backed gap analysis, bullet rewrites and interview-question generation.
 - Designed a hybrid deterministic + LLM architecture: schema-validated structured JSON output with retry and provider fallback, so scores never change between runs and skills are never hallucinated — every matched skill cites resume evidence.
 - Implemented server-side PDF resume parsing (in-memory, privacy-first), SSE streaming chat with resume/JD context, report export, and analysis history; deployed on Vercel free tier with API keys kept server-side.
 - Shipped a mobile-first, accessible UI with dark mode and a no-key demo mode, so the product is fully demoable without API credentials.
@@ -144,5 +146,5 @@ _Alternative:_ Render free web service with Root Directory `backend`, build `npm
 
 - Skill dictionary is tech-focused; other industries need dictionary expansion
 - Scanned-image PDFs have no extractable text (paste text instead)
-- Free-tier model rate limits apply; OpenRouter fallback softens this
+- Free-tier model rate limits apply; NVIDIA + OpenRouter fallbacks soften this. NVIDIA free NIM endpoints are a prototyping tier, not production
 - Next: accounts + saved reports, ATS keyword density, cover-letter generation

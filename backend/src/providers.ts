@@ -11,6 +11,9 @@ export interface Provider {
   apiKey?: string;
   configured: boolean;
   models: ProviderModel[];
+  /** Preferred model for chat when the analysis-default model is selected
+   *  (e.g. a large reasoning model is great for analysis, slow for chat). */
+  chatDefaultModelId?: string;
   extraHeaders?: Record<string, string>;
 }
 
@@ -25,6 +28,7 @@ function modelList(envValue: string | undefined, defaults: ProviderModel[]): Pro
 
 export function getProviders(): Provider[] {
   const groqKey = process.env.GROQ_API_KEY?.trim() || undefined;
+  const nvidiaKey = process.env.NVIDIA_API_KEY?.trim() || undefined;
   const openRouterKey = process.env.OPENROUTER_API_KEY?.trim() || undefined;
 
   return [
@@ -40,6 +44,20 @@ export function getProviders(): Provider[] {
         { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B' },
         { id: 'qwen/qwen3.8-27b', label: 'Qwen3.8 27B' },
       ]),
+    },
+    {
+      id: 'nvidia',
+      label: 'NVIDIA',
+      description: 'Nemotron open models on NVIDIA NIM free endpoints (prototyping tier).',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      apiKey: nvidiaKey,
+      configured: Boolean(nvidiaKey),
+      models: modelList(process.env.NVIDIA_MODELS, [
+        { id: 'nvidia/nemotron-3-ultra-550b-a55b', label: 'Nemotron 3 Ultra 550B' },
+        { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', label: 'Nemotron 3.5 Lightning 30B' },
+      ]),
+      // Ultra (large reasoning model) for analysis quality; Lightning for chat speed.
+      chatDefaultModelId: 'nvidia/nemotron-3.5-lightning-30b-a3b',
     },
     {
       id: 'openrouter',
@@ -61,7 +79,7 @@ export function getProviders(): Provider[] {
     {
       id: 'demo',
       label: 'Demo mode',
-      description: 'Built-in local demo responder. Not a real model — add a free Groq key for live answers.',
+      description: 'Built-in local demo responder. Not a real model — add a free model API key for live answers.',
       baseUrl: '',
       configured: true,
       models: [{ id: 'demo-responder', label: 'Demo responder (not a real model)' }],

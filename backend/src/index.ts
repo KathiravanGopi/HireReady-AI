@@ -57,6 +57,7 @@ app.get('/api/models', async (_req, res) => {
     description: p.description,
     configured: p.configured,
     models: p.models,
+    chatDefaultModelId: p.chatDefaultModelId,
   }));
   res.json({ providers: result });
 });
@@ -207,7 +208,7 @@ app.post('/api/chat', async (req: Request, res: Response) => {
   if (!messages.some((m) => m.role === 'user')) {
     return res.status(400).json({ error: { code: 'invalid_messages', message: 'Send at least one user message.' } });
   }
-  const model = body.model || provider.models[0]?.id;
+  const model = body.model || provider.chatDefaultModelId || provider.models[0]?.id;
   if (!model || !provider.models.some((m) => m.id === model)) {
     return res.status(400).json({ error: { code: 'unknown_model', message: `Model "${model}" is not available for ${provider.label}.` } });
   }

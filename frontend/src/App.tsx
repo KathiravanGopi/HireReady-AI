@@ -388,9 +388,16 @@ export default function App() {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
+      // Per-task default: if the provider's analysis-default model is
+      // selected (e.g. Nemotron Ultra), chat uses its faster chat model
+      // (Lightning). Explicitly picking another model is respected.
+      const chatModel =
+        provider?.chatDefaultModelId && modelId === provider.models[0]?.id
+          ? provider.chatDefaultModelId
+          : modelId;
       await streamChat({
         provider: providerId,
-        model: modelId,
+        model: chatModel,
         systemPrompt: chatSystemPrompt,
         temperature: 0.5,
         messages: nextChat.map((m) => ({ role: m.role, content: m.content })),
@@ -479,7 +486,7 @@ export default function App() {
       {demoMode && (
         <div className="demo-strip" role="note">
           <span className="mono-label">Demo mode</span>
-          <span>Score and skill matching are real, computed in code. Written analysis and chat use templates until a free Groq API key is added on the backend.</span>
+          <span>Score and skill matching are real, computed in code. Written analysis and chat use templates until a free model API key (Groq, NVIDIA or OpenRouter) is added on the backend.</span>
         </div>
       )}
 
@@ -558,7 +565,7 @@ export default function App() {
               ? <><Loader2 size={17} className="spin" /> Analysing…</>
               : <span className="primary-label">Analyse match <ArrowRight size={17} className="btn-arrow" /></span>}
           </motion.button>
-          <p className="privacy"><ShieldCheck size={14} /> Your resume is processed in memory and never stored on the server. History stays in your browser.</p>
+          <p className="privacy"><ShieldCheck size={14} /> Your resume is processed in memory and never stored on the server; its text is sent to the selected AI provider (Groq, NVIDIA or OpenRouter) for analysis. History stays in your browser.</p>
 
           {history.length > 0 && (
             <div className="history">
@@ -786,7 +793,7 @@ export default function App() {
       </main>
 
       <footer className="footer">
-        <span>HireReady AI — deterministic scoring + open-source LLM analysis (Groq / OpenRouter).</span>
+        <span>HireReady AI — deterministic scoring + open-source LLM analysis (Groq / NVIDIA / OpenRouter).</span>
         <span>React · TypeScript · Node · Express</span>
       </footer>
     </div>
