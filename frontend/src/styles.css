@@ -494,3 +494,16 @@ img, svg { max-width: 100%; }
   .hero-stats div { padding-right: 8px; }
   .step-state { display: none; }
 }
+
+/* Score status: traffic-light signal in a small dot + label only;
+   numeral and page stay in the two-colour olive/cream system. */
+.score-status {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-family: var(--mono); font-size: 11px; letter-spacing: .14em;
+  text-transform: uppercase; font-weight: 500; margin: 2px 0 12px;
+  color: var(--muted);
+}
+.score-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.score-status.good .score-dot { background: #4c7a3f; }
+.score-status.mid .score-dot { background: #c08a1e; }
+.score-status.low .score-dot { background: #a03a2a; }

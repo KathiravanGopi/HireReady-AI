@@ -630,6 +630,10 @@ export default function App() {
                     <CountUp value={score} /><span className="score-pct">%</span>
                   </div>
                   <div className="score-copy">
+                    <p className={`score-status ${scoreTone}`}>
+                      <span className="score-dot" aria-hidden="true" />
+                      {scoreTone === 'good' ? 'Strong match' : scoreTone === 'mid' ? 'Moderate match' : 'Weak match'}
+                    </p>
                     <p className="verdict">{result.analysis.verdict}</p>
                     <div className="meter" aria-hidden="true">
                       <motion.div
