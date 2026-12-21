@@ -3,17 +3,92 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="HireReady AI — resume and job match analyzer with code-computed skill scoring and open-source LLM analysis." />
+    <title>HireReady AI — Free ATS Resume Score Checker &amp; Job Match Analyzer</title>
+    <meta
+      name="description"
+      content="Free ATS resume score checker: upload your resume, paste a job description, and get a code-computed ATS match score with matched and missing skills, evidence, skill-gap fixes, bullet rewrites and interview questions. No sign-up; your resume is not stored."
+    />
+    <meta
+      name="keywords"
+      content="ATS resume score, free ATS score checker, resume checker, resume score checker, ATS checker, job description match, resume match score, skill gap analysis, resume analyzer"
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://hireready-ai-eight.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="HireReady AI" />
+    <meta property="og:title" content="HireReady AI — Free ATS Resume Score Checker &amp; Job Match Analyzer" />
+    <meta
+      property="og:description"
+      content="Check your ATS resume score against any job description for free. Code-computed match score, matched/missing skills with evidence, gap fixes and interview questions."
+    />
+    <meta property="og:url" content="https://hireready-ai-eight.vercel.app/" />
+    <meta property="og:image" content="https://hireready-ai-eight.vercel.app/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="HireReady AI — Free ATS Resume Score Checker" />
+    <meta
+      name="twitter:description"
+      content="Free ATS resume score checker: code-computed match score against a job description, with skill gaps, evidence and rewrites."
+    />
+    <meta name="twitter:image" content="https://hireready-ai-eight.vercel.app/og-image.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "HireReady AI — Free ATS Resume Score Checker",
+        "url": "https://hireready-ai-eight.vercel.app/",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript",
+        "description": "Free ATS resume score checker and job match analyzer. Upload a resume and paste a job description to get a code-computed ATS match score, matched and missing skills with evidence, skill-gap fixes, bullet rewrites and interview questions.",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "featureList": [
+          "ATS resume score against a job description",
+          "Matched and missing skills with resume evidence",
+          "Skill-gap analysis with how-to-close guidance",
+          "Resume bullet rewrites",
+          "Interview questions based on your resume and the job description"
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap"
       rel="stylesheet"
     />
-    <title>HireReady AI — Resume &amp; Job Match Analyzer</title>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main>
+        <h1>HireReady AI — Free ATS Resume Score Checker</h1>
+        <p>
+          HireReady AI is a free ATS resume score checker and job match analyzer. Upload your
+          resume (PDF or text), paste the job description, and get a code-computed ATS match
+          score — not an AI guess — with the skills you matched, the skills you are missing,
+          and evidence from your own resume for every match.
+        </p>
+        <h2>How the ATS score works</h2>
+        <p>
+          The score is computed in code from a curated skills dictionary with aliases
+          (React.js counts as React): matched job-description skill weight divided by total
+          skill weight, with required skills counting full and nice-to-haves counting half.
+          The formula is shown in the report, so the number is reproducible.
+        </p>
+        <h2>What you get</h2>
+        <ul>
+          <li>ATS resume score and match verdict for the role</li>
+          <li>Matched and missing skills, each with resume evidence</li>
+          <li>Skill-gap analysis with how to close each gap</li>
+          <li>Resume bullet rewrites and likely interview questions</li>
+          <li>A chat assistant that knows your resume and the job description</li>
+        </ul>
+        <p>
+          It is free, needs no sign-up, and your resume is processed in memory and not stored
+          on the server. Please enable JavaScript to run the checker.
+        </p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -767,6 +767,42 @@ export default function App() {
         </section>
       </main>
 
+      <section className="seo-section" aria-label="About this ATS resume score checker">
+        <p className="mono-label">About the checker</p>
+        <h2>Free ATS resume score checker, scored in code — not guessed by AI</h2>
+        <p>
+          Most resume checkers ask an AI model for a score, so the number changes every run.
+          HireReady AI computes your ATS resume score in code: it extracts the skills a job
+          description asks for, matches them against your resume (aliases included — React.js
+          counts as React), and scores matched skill weight over total skill weight, with
+          required skills counting full and nice-to-haves counting half. Every matched skill
+          comes with evidence quoted from your own resume.
+        </p>
+        <div className="seo-cols">
+          <div>
+            <h3>How it works</h3>
+            <ol>
+              <li>Upload your resume as a PDF, or paste the text.</li>
+              <li>Paste the job description you are applying to.</li>
+              <li>Get your ATS match score, matched and missing skills, and a verdict.</li>
+            </ol>
+          </div>
+          <div>
+            <h3>What the report includes</h3>
+            <ul>
+              <li>Skill-gap analysis with how to close each gap</li>
+              <li>Resume bullet rewrites aimed at the role</li>
+              <li>Likely interview questions from your resume and the JD</li>
+              <li>A chat assistant that knows both documents</li>
+            </ul>
+          </div>
+        </div>
+        <p>
+          Free, no sign-up, and your resume is processed in memory — it is not stored on the
+          server.
+        </p>
+      </section>
+
       <footer className="footer">
         <span>HireReady AI — deterministic scoring + open-source LLM analysis (Groq / NVIDIA / OpenRouter).</span>
         <span>React · TypeScript · Node · Express</span>

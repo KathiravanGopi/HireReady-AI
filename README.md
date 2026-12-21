@@ -1,6 +1,8 @@
-# HireReady AI — Resume & Job Match Analyzer
+# HireReady AI — Free ATS Resume Score Checker & Job Match Analyzer
 
-Upload a resume, paste a job description, and get a **code-computed match score** with evidence, skill gaps, bullet rewrites, likely interview questions, and a built-in chat that knows your resume and the JD.
+**Try the free ATS resume score checker:** https://hireready-ai-eight.vercel.app
+
+Upload a resume, paste a job description, and get a **code-computed ATS match score** with evidence, skill gaps, bullet rewrites, likely interview questions, and a built-in chat that knows your resume and the JD.
 
 Built as a full-stack resume project: React + TypeScript frontend, Node + Express backend, and **hosted open-source LLMs** (GPT-OSS via Groq, with NVIDIA Nemotron and OpenRouter free models as fallbacks). No local model hosting — it deploys to free hosting and runs 24/7.
 

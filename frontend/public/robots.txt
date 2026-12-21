@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://hireready-ai-eight.vercel.app/sitemap.xml
