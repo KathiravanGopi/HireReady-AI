@@ -42,7 +42,7 @@ The model explains; the code decides. Same inputs always produce the same score.
 - **History:** past analyses saved in your browser (localStorage)
 - **Demo mode:** fully usable with no API key — score/skills are real, written sections are clearly-labelled templates
 - **Design:** clean minimal product UI, one accent colour, neutral dark mode, mobile-first, smooth transitions
-- **Privacy:** resumes are processed in memory only; nothing is written to disk or a database. Resume/JD text is sent to the selected AI provider (Groq, NVIDIA or OpenRouter) for analysis — note NVIDIA's free NIM endpoints are a prototyping tier and NVIDIA may record prompts to improve its products.
+- **Privacy:** resumes are processed in memory only; nothing is written to disk or a database. Resume/JD text is sent to an AI provider (Groq, NVIDIA or OpenRouter — chosen automatically by the backend, never by the user) for analysis — note NVIDIA's free NIM endpoints are a prototyping tier and NVIDIA may record prompts to improve its products.
 
 ## Tech stack
 
@@ -50,7 +50,7 @@ The model explains; the code decides. Same inputs always produce the same score.
 |---|---|
 | Frontend | React 18, TypeScript, Vite, lucide-react, react-markdown |
 | Backend | Node.js, Express, TypeScript, multer, unpdf |
-| AI models | GPT-OSS 120B via Groq (primary), Nemotron 3 Ultra 550B via NVIDIA NIM, OpenRouter free models (fallbacks) |
+| AI models | Backend-decided hierarchy (no user model picker): analysis GPT-OSS 120B → GPT-OSS 20B (Groq) → Nemotron 3.5 Lightning 30B (NVIDIA NIM) → GLM 5.3 → Gemma 4 31B (OpenRouter free) → demo template; chat is speed-first (GPT-OSS 20B first) with the same cross-provider fallbacks |
 | Hosting | Vercel (frontend + backend) or Render (backend) — free tiers |
 
 ## Run locally
@@ -74,9 +74,18 @@ Open http://localhost:5173, click **Load sample**, then **Analyse match**. It wo
 1. Create a free key at https://console.groq.com/keys
 2. Copy `backend/.env.example` to `backend/.env`
 3. Set `GROQ_API_KEY=<your key>` in that file (never commit it, never paste it in chat)
-4. Restart the backend — the demo banner disappears and GPT-OSS 120B is selected
+4. Restart the backend — the demo banner disappears; the backend automatically uses the best available model (GPT-OSS 120B for analysis, GPT-OSS 20B for chat)
 
-Optional fallbacks, tried in order after Groq: `NVIDIA_API_KEY` — free Developer Program key from https://build.nvidia.com (open a Nemotron model page → Get API Key; key starts with `nvapi-`; free endpoints are for prototyping, not production) — then `OPENROUTER_API_KEY` (https://openrouter.ai/keys). NVIDIA models: Nemotron 3 Ultra 550B is the analysis default (large reasoning model — best quality, may be slower); Nemotron 3.5 Lightning 30B is the fast fallback and the default for chat.
+Users never choose a model — most people don't know model names, so the backend walks a fixed hierarchy and only shows which model actually answered. Optional fallback keys, tried in hierarchy order after Groq: `NVIDIA_API_KEY` — free Developer Program key from https://build.nvidia.com (open a Nemotron model page → Get API Key; key starts with `nvapi-`; free endpoints are for prototyping, not production) — then `OPENROUTER_API_KEY` (https://openrouter.ai/keys).
+
+**Model hierarchy (backend-decided):**
+
+| Task | Order |
+|---|---|
+| Analysis | 1. Groq GPT-OSS 120B → 2. Groq GPT-OSS 20B → 3. NVIDIA Nemotron 3.5 Lightning 30B → 4. OpenRouter GLM 5.3 (free) → 5. OpenRouter Gemma 4 31B (free) → 6. demo template |
+| Chat | 1. Groq GPT-OSS 20B (speed) → 2. Groq GPT-OSS 120B → 3. NVIDIA Nemotron 3.5 Lightning 30B → 4. OpenRouter GLM 5.3 (free) → 5. demo responder |
+
+Nemotron 3 Ultra is deliberately not in the hierarchy: its free endpoint proved degraded/slow, and a fallback must be reliable. It can be restored via `NVIDIA_MODELS` if that changes. Unconfigured providers are skipped, and chat only falls back before any text has streamed, so answers never duplicate.
 
 ## Environment variables
 
@@ -87,9 +96,9 @@ Backend (`backend/.env` locally, host dashboard in production):
 | `GROQ_API_KEY` | For live AI | Groq free-tier key (primary provider) |
 | `NVIDIA_API_KEY` | No | Fallback #1: NVIDIA NIM free-endpoint key (Nemotron) |
 | `OPENROUTER_API_KEY` | No | Fallback #2 provider key |
-| `GROQ_MODELS` | No | Comma-separated model override |
-| `NVIDIA_MODELS` | No | Comma-separated model override |
-| `OPENROUTER_MODELS` | No | Comma-separated model override |
+| `GROQ_MODELS` | No | Model override, comma-separated in slot order: `<analysis primary>,<fast fallback>` |
+| `NVIDIA_MODELS` | No | Model override; first entry is the NVIDIA slot in the hierarchy |
+| `OPENROUTER_MODELS` | No | Model override, comma-separated in slot order: `<first free model>,<second free model>` |
 | `CORS_ORIGIN` | Production | Your frontend origin(s), comma-separated |
 | `PORT` | No | Backend port (default 8787; hosts set this) |
 
@@ -120,10 +129,10 @@ _Alternative:_ Render free web service with Root Directory `backend`, build `npm
 | Endpoint | Description |
 |---|---|
 | `GET /api/health` | Service + provider status |
-| `GET /api/models` | Providers and models (never exposes keys) |
+| `GET /api/models` | Read-only backend model hierarchy for analysis/chat (never exposes keys) |
 | `POST /api/parse-resume` | Multipart PDF → extracted text (in memory only) |
-| `POST /api/analyze` | `{ resumeText, jobDescription, provider, model }` → score, skills, AI sections |
-| `POST /api/chat` | SSE streaming chat with resume/JD context |
+| `POST /api/analyze` | `{ resumeText, jobDescription }` → score, skills, AI sections (legacy `provider`/`model` fields are ignored) |
+| `POST /api/chat` | SSE streaming chat with resume/JD context; `done` event names the model that answered (legacy `provider`/`model` fields are ignored) |
 
 ## Resume bullets (copy-ready)
 

@@ -1,4 +1,4 @@
-import { findProvider, getProviders, type Provider } from './providers.js';
+import { analysisTargets, type ModelTarget } from './providers.js';
 import { extractBullets, type DeterministicAnalysis } from './skills.js';
 
 export interface LlmAnalysis {
@@ -118,9 +118,14 @@ function parseJsonLoose(text: string): unknown {
   }
 }
 
-async function callModel(provider: Provider, model: string, resume: string, jd: string, det: DeterministicAnalysis): Promise<LlmAnalysis | null> {
+const ANALYSIS_TIMEOUT_MS = 90_000;
+
+async function callModel(target: ModelTarget, resume: string, jd: string, det: DeterministicAnalysis): Promise<LlmAnalysis | null> {
+  const { provider, model } = target;
   const res = await fetch(`${provider.baseUrl}/chat/completions`, {
     method: 'POST',
+    // A hung/slow free endpoint must not stall the whole hierarchy.
+    signal: AbortSignal.timeout(ANALYSIS_TIMEOUT_MS),
     headers: {
       'Content-Type': 'application/json',
       ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
@@ -147,42 +152,32 @@ async function callModel(provider: Provider, model: string, resume: string, jd: 
 }
 
 /**
- * Try the requested provider (twice: initial + one retry on bad JSON),
- * then fall back to any other configured provider, then to demo analysis.
+ * Walk the backend-decided analysis hierarchy (see providers.ts):
+ * GPT-OSS 120B → GPT-OSS 20B → Nemotron Lightning → GLM → Gemma → demo.
+ * Each model gets one retry on unusable JSON; an upstream error or
+ * timeout moves straight to the next model. Users never pick a model.
  */
 export async function runLlmAnalysis(
   resume: string,
   jd: string,
   det: DeterministicAnalysis,
-  requestedProvider?: string,
-  requestedModel?: string,
 ): Promise<{ analysis: LlmAnalysis; meta: AnalysisMeta }> {
-  const providers = getProviders().filter((p) => p.id !== 'demo' && p.configured);
-  const ordered: Provider[] = [];
-  const requested = requestedProvider ? findProvider(requestedProvider) : undefined;
-  if (requested && requested.id !== 'demo' && requested.configured) ordered.push(requested);
-  for (const p of providers) if (!ordered.includes(p)) ordered.push(p);
+  const targets = analysisTargets();
 
-  for (const provider of ordered) {
-    // Requested model first, then the provider's other models — free-tier
-    // model IDs get retired/rate-limited often, so one dead ID must not
-    // sink the whole provider.
-    const modelIds = provider.models.map((m) => m.id);
-    if (provider === requested && requestedModel && modelIds.includes(requestedModel)) {
-      modelIds.sort((a, b) => (a === requestedModel ? -1 : b === requestedModel ? 1 : 0));
-    }
-    for (const model of modelIds) {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const analysis = await callModel(provider, model, resume, jd, det);
-          if (analysis) {
-            return { analysis, meta: { mode: 'live', provider: provider.id, model } };
-          }
-          // null = unusable JSON; loop retries once, then next model
-        } catch (err) {
-          console.error(`[analyze] ${provider.id}/${model} attempt ${attempt + 1} failed`, err);
-          break; // upstream error (e.g. retired model) — try next model
+  for (const target of targets) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const analysis = await callModel(target, resume, jd, det);
+        if (analysis) {
+          return {
+            analysis,
+            meta: { mode: 'live', provider: target.provider.id, model: target.label },
+          };
         }
+        // null = unusable JSON; loop retries once, then next model
+      } catch (err) {
+        console.error(`[analyze] ${target.provider.id}/${target.model} attempt ${attempt + 1} failed`, err);
+        break; // upstream error/timeout (e.g. retired model) — try next model
       }
     }
   }
@@ -194,9 +189,9 @@ export async function runLlmAnalysis(
       provider: 'demo',
       model: 'demo-analysis',
       note:
-        ordered.length === 0
+        targets.length === 0
           ? 'Demo analysis — no model API key configured. The score and skill matching above are real (computed in code); the written sections are generated from templates. Add a free Groq, NVIDIA or OpenRouter key for live AI analysis.'
-          : 'Live model returned unusable output, so template-based demo sections are shown. The score and skill matching are still computed in code.',
+          : 'Live models returned unusable output, so template-based demo sections are shown. The score and skill matching are still computed in code.',
     },
   };
 }

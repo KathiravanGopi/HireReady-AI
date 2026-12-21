@@ -1,7 +1,3 @@
-export interface ProviderModel { id: string; label: string; }
-export interface Provider {
-  id: string; label: string; description: string; configured: boolean; models: ProviderModel[]; chatDefaultModelId?: string;
-}
 export interface SkillHit { name: string; category: string; evidence: string; mentions: number; weight?: number; }
 export interface DeterministicAnalysis {
   score: number | null;
@@ -30,4 +26,4 @@ export interface HistoryEntry {
   id: string; title: string; score: number | null; createdAt: number;
   resumeText: string; jobDescription: string; result: AnalysisResult;
 }
-export interface ChatMessage { id: string; role: 'user' | 'assistant'; content: string; error?: boolean; }
+export interface ChatMessage { id: string; role: 'user' | 'assistant'; content: string; error?: boolean; model?: string; }

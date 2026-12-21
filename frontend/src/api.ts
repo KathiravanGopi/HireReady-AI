@@ -1,17 +1,16 @@
-import type { AnalysisProgress, AnalysisResult, Provider } from './types';
+import type { AnalysisProgress, AnalysisResult } from './types';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
-export async function fetchProviders(): Promise<Provider[]> {
-  const res = await fetch(`${API_BASE}/api/models`);
+/** Backend status only — users don't choose a model; the backend decides. */
+export async function fetchStatus(): Promise<{ demoMode: boolean }> {
+  const res = await fetch(`${API_BASE}/api/health`);
   if (!res.ok) throw new Error(`Backend returned ${res.status}`);
-  const data = (await res.json()) as { providers: Provider[] };
-  return data.providers;
+  const data = (await res.json()) as { demoMode?: boolean };
+  return { demoMode: Boolean(data.demoMode) };
 }
 
 export interface StreamChatOptions {
-  provider: string;
-  model: string;
   systemPrompt: string;
   temperature: number;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -27,7 +26,8 @@ export class ChatError extends Error {
   }
 }
 
-export async function streamChat(options: StreamChatOptions): Promise<void> {
+/** Streams a chat reply; resolves with the model that actually answered. */
+export async function streamChat(options: StreamChatOptions): Promise<{ provider?: string; model?: string }> {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/api/chat`, {
@@ -35,8 +35,6 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
       headers: { 'Content-Type': 'application/json' },
       signal: options.signal,
       body: JSON.stringify({
-        provider: options.provider,
-        model: options.model,
         systemPrompt: options.systemPrompt,
         temperature: options.temperature,
         messages: options.messages,
@@ -68,6 +66,7 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let answeredBy: { provider?: string; model?: string } = {};
 
   for (;;) {
     const { done, value } = await reader.read();
@@ -84,8 +83,9 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
       }
       if (!data) continue;
       try {
-        const parsed = JSON.parse(data) as { content?: string; code?: string; message?: string };
+        const parsed = JSON.parse(data) as { content?: string; code?: string; message?: string; provider?: string; model?: string };
         if (event === 'delta' && parsed.content) options.onDelta(parsed.content);
+        if (event === 'done') answeredBy = { provider: parsed.provider, model: parsed.model };
         if (event === 'error') throw new ChatError(parsed.code || 'stream_error', parsed.message || 'Something went wrong.');
       } catch (err) {
         if (err instanceof ChatError) throw err;
@@ -93,6 +93,7 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
       }
     }
   }
+  return answeredBy;
 }
 
 async function errorFromResponse(res: Response, fallback: string): Promise<ChatError> {
@@ -133,7 +134,7 @@ export class AnalysisError extends ChatError {
  * final `result` event. Resolves only when the result arrives.
  */
 export async function analyzeResume(
-  input: { resumeText: string; jobDescription: string; provider: string; model: string },
+  input: { resumeText: string; jobDescription: string },
   onProgress?: (p: AnalysisProgress) => void,
 ): Promise<AnalysisResult> {
   let res: Response;

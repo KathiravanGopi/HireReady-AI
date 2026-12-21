@@ -4,10 +4,10 @@ import {
   History, Loader2, Moon, ShieldCheck, Square, Sun, Trash2, Upload, X,
 } from 'lucide-react';
 import { AnimatePresence, MotionConfig, animate, motion, useReducedMotion } from 'motion/react';
-import { analyzeResume, AnalysisError, ChatError, fetchProviders, parseResumePdf, streamChat } from './api';
+import { analyzeResume, AnalysisError, ChatError, fetchStatus, parseResumePdf, streamChat } from './api';
 import Markdown from './components/Markdown';
 import { SAMPLE_JD, SAMPLE_RESUME } from './sample';
-import type { AnalysisResult, ChatMessage, HistoryEntry, Provider } from './types';
+import type { AnalysisResult, ChatMessage, HistoryEntry } from './types';
 
 const HISTORY_KEY = 'hireready-history-v1';
 const THEME_KEY = 'hireready-theme';
@@ -218,9 +218,9 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     (localStorage.getItem(THEME_KEY) as 'light' | 'dark') || 'light',
   );
-  const [providers, setProviders] = useState<Provider[]>([]);
-  const [providerId, setProviderId] = useState('demo');
-  const [modelId, setModelId] = useState('demo-responder');
+  // No model picker: the backend decides which model answers. The UI
+  // only needs to know whether it is running on demo templates.
+  const [demoMode, setDemoMode] = useState(false);
   const [resumeText, setResumeText] = useState('');
   const [jobDescription, setJobDescription] = useState('');
   const [pdfName, setPdfName] = useState('');
@@ -248,16 +248,8 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    fetchProviders()
-      .then((list) => {
-        setProviders(list);
-        const live = list.find((p) => p.id !== 'demo' && p.configured);
-        const chosen = live ?? list.find((p) => p.id === 'demo') ?? list[0];
-        if (chosen) {
-          setProviderId(chosen.id);
-          setModelId(chosen.models[0]?.id ?? '');
-        }
-      })
+    fetchStatus()
+      .then((status) => setDemoMode(status.demoMode))
       .catch(() => setError('Backend is not reachable yet. Start it with: cd backend && npm run dev'));
   }, []);
 
@@ -265,8 +257,6 @@ export default function App() {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [chat, streaming]);
 
-  const provider = providers.find((p) => p.id === providerId);
-  const demoMode = providerId === 'demo' || !provider?.configured;
   const canAnalyze = resumeText.trim().length >= 120 && jobDescription.trim().length >= 80 && !analyzing;
 
   const chatSystemPrompt = useMemo(() => {
@@ -306,7 +296,7 @@ export default function App() {
     }
     try {
       const res = await analyzeResume(
-        { resumeText, jobDescription, provider: providerId, model: modelId },
+        { resumeText, jobDescription },
         (p) => {
           if (p.status === 'active') setAnalysisStep(p.step);
           if (p.status === 'done') {
@@ -388,16 +378,7 @@ export default function App() {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      // Per-task default: if the provider's analysis-default model is
-      // selected (e.g. Nemotron Ultra), chat uses its faster chat model
-      // (Lightning). Explicitly picking another model is respected.
-      const chatModel =
-        provider?.chatDefaultModelId && modelId === provider.models[0]?.id
-          ? provider.chatDefaultModelId
-          : modelId;
-      await streamChat({
-        provider: providerId,
-        model: chatModel,
+      const answeredBy = await streamChat({
         systemPrompt: chatSystemPrompt,
         temperature: 0.5,
         messages: nextChat.map((m) => ({ role: m.role, content: m.content })),
@@ -408,6 +389,11 @@ export default function App() {
           );
         },
       });
+      if (answeredBy.model) {
+        setChat((prev) =>
+          prev.map((m) => (m.id === assistantMsg.id ? { ...m, model: answeredBy.model } : m)),
+        );
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setChat((prev) =>
@@ -444,25 +430,6 @@ export default function App() {
           <span className="brand-sub">Resume &amp; job match analyzer</span>
         </div>
         <div className="masthead-actions">
-          <label className="model-picker">
-            <span className="sr-only">Model</span>
-            <select
-              value={`${providerId}:${modelId}`}
-              onChange={(e) => {
-                const [p, m] = e.target.value.split(/:(.+)/).filter(Boolean);
-                setProviderId(p);
-                setModelId(m);
-              }}
-            >
-              {providers.map((p) => (
-                <optgroup key={p.id} label={p.configured ? p.label : `${p.label} (no key)`}>
-                  {p.models.map((m) => (
-                    <option key={m.id} value={`${p.id}:${m.id}`}>{m.label}</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
           <button
             type="button" className="theme-toggle"
             onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
@@ -565,7 +532,7 @@ export default function App() {
               ? <><Loader2 size={17} className="spin" /> Analysing…</>
               : <span className="primary-label">Analyse match <ArrowRight size={17} className="btn-arrow" /></span>}
           </motion.button>
-          <p className="privacy"><ShieldCheck size={14} /> Your resume is processed in memory and never stored on the server; its text is sent to the selected AI provider (Groq, NVIDIA or OpenRouter) for analysis. History stays in your browser.</p>
+          <p className="privacy"><ShieldCheck size={14} /> Your resume is processed in memory and never stored on the server; its text is sent to an AI provider (Groq, NVIDIA or OpenRouter — chosen automatically by the backend) for analysis. History stays in your browser.</p>
 
           {history.length > 0 && (
             <div className="history">
@@ -644,6 +611,9 @@ export default function App() {
                       />
                     </div>
                     <p className="formula">{result.deterministic.formula}</p>
+                    {result.meta.mode === 'live' && (
+                      <p className="meta-note">Written by {result.meta.model} via {result.meta.provider} · score computed in code</p>
+                    )}
                     {result.meta.note && <p className="meta-note">{result.meta.note}</p>}
                     <div className="report-actions">
                       <button type="button" className="secondary-btn" onClick={() => void copyReport()}>
@@ -765,6 +735,7 @@ export default function App() {
                       {m.role === 'assistant'
                         ? (m.content ? <Markdown content={m.content} /> : <span className="typing"><i /><i /><i /></span>)
                         : <p>{m.content}</p>}
+                      {m.role === 'assistant' && m.model && <p className="chat-model">{m.model}</p>}
                     </motion.div>
                   ))}
                   </AnimatePresence>

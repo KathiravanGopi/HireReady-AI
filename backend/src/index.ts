@@ -6,7 +6,7 @@ import { extractText, getDocumentProxy } from 'unpdf';
 import { chunkText, demoReply } from './demo.js';
 import { runLlmAnalysis } from './analysis.js';
 import { analyzeDeterministic, extractSkills } from './skills.js';
-import { findProvider, getProviders } from './providers.js';
+import { analysisTargets, chatTargets, getProviders, isDemoMode } from './providers.js';
 
 const app = express();
 const port = Number(process.env.PORT || 8787);
@@ -32,6 +32,8 @@ interface ChatMessage {
 }
 
 interface ChatRequestBody {
+  /** @deprecated Ignored — the backend decides the model hierarchy. Kept
+   *  in the type so older clients sending these fields don't break. */
   provider?: string;
   model?: string;
   messages?: ChatMessage[];
@@ -45,21 +47,25 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     service: 'hireready-ai-backend',
     providers: providers.map((p) => ({ id: p.id, configured: p.configured })),
-    demoMode: !providers.some((p) => p.id !== 'demo' && p.configured),
+    demoMode: isDemoMode(providers),
   });
 });
 
+/**
+ * Read-only view of the backend-decided model hierarchy (never exposes
+ * keys). There is no user model choice: analysis and chat walk these
+ * lists in order and fall back to the demo responder/template.
+ */
 app.get('/api/models', async (_req, res) => {
   const providers = getProviders();
-  const result = providers.map((p) => ({
-    id: p.id,
-    label: p.label,
-    description: p.description,
-    configured: p.configured,
-    models: p.models,
-    chatDefaultModelId: p.chatDefaultModelId,
-  }));
-  res.json({ providers: result });
+  const describe = (targets: ReturnType<typeof analysisTargets>) =>
+    targets.map((t) => ({ provider: t.provider.id, model: t.model, label: t.label }));
+  res.json({
+    demoMode: isDemoMode(providers),
+    analysis: describe(analysisTargets(providers)),
+    chat: describe(chatTargets(providers)),
+    fallback: 'demo',
+  });
 });
 
 
@@ -103,6 +109,7 @@ app.post('/api/parse-resume', upload.single('resume'), async (req: Request, res:
 interface AnalyzeRequestBody {
   resumeText?: string;
   jobDescription?: string;
+  /** @deprecated Ignored — the backend decides the model hierarchy. */
   provider?: string;
   model?: string;
 }
@@ -124,7 +131,7 @@ app.post('/api/analyze', async (req: Request, res: Response) => {
   if (!wantsStream) {
     try {
       const deterministic = analyzeDeterministic(resumeText, jobDescription);
-      const { analysis, meta } = await runLlmAnalysis(resumeText, jobDescription, deterministic, body.provider, body.model);
+      const { analysis, meta } = await runLlmAnalysis(resumeText, jobDescription, deterministic);
       return res.json({ deterministic, analysis, meta, analyzedAt: new Date().toISOString() });
     } catch (err) {
       console.error('[analyze] error', err);
@@ -172,7 +179,7 @@ app.post('/api/analyze', async (req: Request, res: Response) => {
     progress('done', deterministic.score === null ? 'No score — no JD skills detected' : `Score ${deterministic.score}% · computed in code`);
 
     step = 5; progress('active');
-    const { analysis, meta } = await runLlmAnalysis(resumeText, jobDescription, deterministic, body.provider, body.model);
+    const { analysis, meta } = await runLlmAnalysis(resumeText, jobDescription, deterministic);
     progress('done', meta.mode === 'demo' ? 'Demo analysis written' : `Written by ${meta.model}`);
     if (!closed) {
       sendEvent(res, 'result', { deterministic, analysis, meta, analyzedAt: new Date().toISOString() });
@@ -193,12 +200,8 @@ function sendEvent(res: Response, event: string, data: unknown) {
 
 app.post('/api/chat', async (req: Request, res: Response) => {
   const body = req.body as ChatRequestBody;
-  const providerId = body.provider || 'demo';
-  const provider = findProvider(providerId);
-
-  if (!provider) {
-    return res.status(400).json({ error: { code: 'unknown_provider', message: `Unknown provider "${providerId}".` } });
-  }
+  // body.provider / body.model are intentionally ignored: users don't
+  // choose models, the backend walks its chat hierarchy (providers.ts).
   if (!Array.isArray(body.messages) || body.messages.length === 0) {
     return res.status(400).json({ error: { code: 'invalid_messages', message: 'Send at least one message.' } });
   }
@@ -207,18 +210,6 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     .slice(-40);
   if (!messages.some((m) => m.role === 'user')) {
     return res.status(400).json({ error: { code: 'invalid_messages', message: 'Send at least one user message.' } });
-  }
-  const model = body.model || provider.chatDefaultModelId || provider.models[0]?.id;
-  if (!model || !provider.models.some((m) => m.id === model)) {
-    return res.status(400).json({ error: { code: 'unknown_model', message: `Model "${model}" is not available for ${provider.label}.` } });
-  }
-  if (!provider.configured) {
-    return res.status(503).json({
-      error: {
-        code: 'provider_not_configured',
-        message: `${provider.label} is not configured yet. Add its API key to backend/.env and restart the backend, or use Demo mode.`,
-      },
-    });
   }
 
   const temperature = clampTemperature(body.temperature);
@@ -240,90 +231,103 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     closed = true;
   });
 
-  try {
-    if (provider.id === 'demo') {
-      const text = demoReply(upstreamMessages, systemPrompt);
-      for (const chunk of chunkText(text)) {
-        if (closed) return;
-        sendEvent(res, 'delta', { content: chunk });
-        await sleep(18);
-      }
-      sendEvent(res, 'done', { provider: provider.id, model });
-      return res.end();
-    }
-
+  // Chat hierarchy: GPT-OSS 20B → 120B → Nemotron Lightning → GLM → demo.
+  // Fallback only happens before any text reaches the client; once a
+  // model has started answering, switching would duplicate content.
+  for (const target of chatTargets()) {
+    if (closed) return;
+    const { provider, model } = target;
     const controller = new AbortController();
-    res.on('close', () => controller.abort());
+    const onClose = () => controller.abort();
+    res.on('close', onClose);
+    // Bound the wait for the upstream to start responding; streaming
+    // itself is not timed out once tokens are flowing.
+    const headerTimer = setTimeout(() => controller.abort(), CHAT_HEADER_TIMEOUT_MS);
+    let emitted = false;
+    try {
+      const upstream = await fetch(`${provider.baseUrl}/chat/completions`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
+          ...provider.extraHeaders,
+        },
+        body: JSON.stringify({ model, messages: upstreamMessages, temperature, stream: true }),
+      });
+      clearTimeout(headerTimer);
 
-    const upstream = await fetch(`${provider.baseUrl}/chat/completions`, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
-        ...provider.extraHeaders,
-      },
-      body: JSON.stringify({ model, messages: upstreamMessages, temperature, stream: true }),
-    });
+      if (!upstream.ok || !upstream.body) {
+        const detail = await upstream.text().catch(() => '');
+        console.error(`[chat] ${provider.id}/${model} upstream ${upstream.status}: ${detail.slice(0, 300)}`);
+        continue; // try the next model in the hierarchy
+      }
 
-    if (!upstream.ok || !upstream.body) {
-      const detail = await upstream.text().catch(() => '');
-      const friendly = friendlyUpstreamError(upstream.status, provider.label);
-      console.error(`[chat] ${provider.id} upstream ${upstream.status}: ${detail.slice(0, 300)}`);
-      sendEvent(res, 'error', { code: friendly.code, message: friendly.message });
-      return res.end();
-    }
-
-    const reader = upstream.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done || closed) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('data:')) continue;
-        const data = trimmed.slice(5).trim();
-        if (data === '[DONE]') continue;
-        try {
-          const parsed = JSON.parse(data) as {
-            choices?: Array<{ delta?: { content?: string } }>;
-          };
-          const content = parsed.choices?.[0]?.delta?.content;
-          if (content) sendEvent(res, 'delta', { content });
-        } catch {
-          // Ignore keep-alive / partial frames from upstream.
+      const reader = upstream.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done || closed) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const data = trimmed.slice(5).trim();
+          if (data === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(data) as {
+              choices?: Array<{ delta?: { content?: string } }>;
+            };
+            const content = parsed.choices?.[0]?.delta?.content;
+            if (content) {
+              emitted = true;
+              sendEvent(res, 'delta', { content });
+            }
+          } catch {
+            // Ignore keep-alive / partial frames from upstream.
+          }
         }
       }
+      if (closed) return;
+      if (emitted) {
+        sendEvent(res, 'done', { provider: provider.id, model: target.label });
+        return res.end();
+      }
+      console.error(`[chat] ${provider.id}/${model} returned an empty stream; falling back`);
+      // empty stream — fall through to the next model
+    } catch (err) {
+      clearTimeout(headerTimer);
+      if (closed) return;
+      console.error(`[chat] ${provider.id}/${model} failed${emitted ? ' mid-stream' : ''}`, err);
+      if (emitted) {
+        sendEvent(res, 'error', {
+          code: 'network_error',
+          message: 'The connection dropped mid-answer. Please try again.',
+        });
+        return res.end();
+      }
+      // nothing sent yet — try the next model in the hierarchy
+    } finally {
+      res.off('close', onClose);
     }
-    if (!closed) {
-      sendEvent(res, 'done', { provider: provider.id, model });
-      res.end();
-    }
-  } catch (err) {
-    if (closed) return;
-    const isAbort = err instanceof Error && err.name === 'AbortError';
-    if (!isAbort) console.error('[chat] error', err);
-    sendEvent(res, 'error', {
-      code: 'network_error',
-      message: `Could not reach ${provider.label}. Check your connection, then try again.`,
-    });
-    res.end();
   }
+
+  // Every live model failed (or none is configured): demo responder.
+  if (closed) return;
+  const text = demoReply(upstreamMessages, systemPrompt);
+  for (const chunk of chunkText(text)) {
+    if (closed) return;
+    sendEvent(res, 'delta', { content: chunk });
+    await sleep(18);
+  }
+  sendEvent(res, 'done', { provider: 'demo', model: 'Demo responder (not a real model)' });
+  return res.end();
 });
 
-function friendlyUpstreamError(status: number, label: string): { code: string; message: string } {
-  if (status === 401 || status === 403)
-    return { code: 'invalid_key', message: `${label} rejected the API key. Check the key in backend/.env and restart the backend.` };
-  if (status === 429)
-    return { code: 'rate_limited', message: `${label} rate limit reached. Wait a moment, or switch to a smaller model.` };
-  if (status === 404)
-    return { code: 'model_not_found', message: `That model was not found on ${label}. Pick another model from the list.` };
-  return { code: 'upstream_error', message: `${label} returned an error (${status}). Please try again.` };
-}
+const CHAT_HEADER_TIMEOUT_MS = 30_000;
 
 function clampTemperature(value: unknown): number {
   const n = typeof value === 'number' ? value : 0.7;

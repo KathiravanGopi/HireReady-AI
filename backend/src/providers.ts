@@ -11,10 +11,14 @@ export interface Provider {
   apiKey?: string;
   configured: boolean;
   models: ProviderModel[];
-  /** Preferred model for chat when the analysis-default model is selected
-   *  (e.g. a large reasoning model is great for analysis, slow for chat). */
-  chatDefaultModelId?: string;
   extraHeaders?: Record<string, string>;
+}
+
+/** One concrete model the backend may call, in hierarchy order. */
+export interface ModelTarget {
+  provider: Provider;
+  model: string;
+  label: string;
 }
 
 function modelList(envValue: string | undefined, defaults: ProviderModel[]): ProviderModel[] {
@@ -26,6 +30,21 @@ function modelList(envValue: string | undefined, defaults: ProviderModel[]): Pro
     .map((id) => ({ id, label: id }));
 }
 
+/**
+ * Providers and their model slots. Users never choose a model — the
+ * backend walks a fixed hierarchy (see analysisTargets/chatTargets).
+ *
+ * Model order inside each provider is meaningful because the hierarchy
+ * picks by slot, so the *_MODELS env overrides keep working:
+ *   GROQ_MODELS       = "<analysis primary>,<fast fallback>"
+ *   NVIDIA_MODELS     = "<nemotron fallback>[,...]" (first entry is used)
+ *   OPENROUTER_MODELS = "<first free model>,<second free model>"
+ *
+ * NVIDIA Nemotron 3 Ultra is deliberately NOT in the default list: its
+ * free endpoint was degraded/slow in testing, and reliability beats
+ * peak quality for a fallback. It can still be restored via
+ * NVIDIA_MODELS if it ever becomes dependable.
+ */
 export function getProviders(): Provider[] {
   const groqKey = process.env.GROQ_API_KEY?.trim() || undefined;
   const nvidiaKey = process.env.NVIDIA_API_KEY?.trim() || undefined;
@@ -42,7 +61,6 @@ export function getProviders(): Provider[] {
       models: modelList(process.env.GROQ_MODELS, [
         { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B' },
         { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B' },
-        { id: 'qwen/qwen3.8-27b', label: 'Qwen3.8 27B' },
       ]),
     },
     {
@@ -53,11 +71,8 @@ export function getProviders(): Provider[] {
       apiKey: nvidiaKey,
       configured: Boolean(nvidiaKey),
       models: modelList(process.env.NVIDIA_MODELS, [
-        { id: 'nvidia/nemotron-3-ultra-550b-a55b', label: 'Nemotron 3 Ultra 550B' },
         { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', label: 'Nemotron 3.5 Lightning 30B' },
       ]),
-      // Ultra (large reasoning model) for analysis quality; Lightning for chat speed.
-      chatDefaultModelId: 'nvidia/nemotron-3.5-lightning-30b-a3b',
     },
     {
       id: 'openrouter',
@@ -69,7 +84,6 @@ export function getProviders(): Provider[] {
       models: modelList(process.env.OPENROUTER_MODELS, [
         { id: 'z-ai/glm-5.3:free', label: 'GLM 5.3 (free)' },
         { id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B (free)' },
-        { id: 'nvidia/nemotron-3.5-super-vl:free', label: 'Nemotron 3.5 Super (free)' },
       ]),
       extraHeaders: {
         'HTTP-Referer': process.env.OPENROUTER_SITE_URL || 'http://localhost:5173',
@@ -89,4 +103,67 @@ export function getProviders(): Provider[] {
 
 export function findProvider(id: string): Provider | undefined {
   return getProviders().find((p) => p.id === id);
+}
+
+function target(providers: Provider[], providerId: string, slot: number): ModelTarget | null {
+  const provider = providers.find((p) => p.id === providerId);
+  if (!provider || !provider.configured) return null;
+  const model = provider.models[slot] ?? provider.models[0];
+  if (!model) return null;
+  return { provider, model: model.id, label: model.label };
+}
+
+function dedupe(targets: Array<ModelTarget | null>): ModelTarget[] {
+  const seen = new Set<string>();
+  const out: ModelTarget[] = [];
+  for (const t of targets) {
+    if (!t) continue;
+    const key = `${t.provider.id}:${t.model}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+  }
+  return out;
+}
+
+/**
+ * Analysis hierarchy — quality first, then reliability across providers:
+ *   1. Groq GPT-OSS 120B        (best balance of quality/speed/reliability)
+ *   2. Groq GPT-OSS 20B         (fast same-provider fallback)
+ *   3. NVIDIA Nemotron 3.5 Lightning 30B (proven working; Ultra dropped)
+ *   4. OpenRouter GLM 5.3 (free)
+ *   5. OpenRouter Gemma 4 31B (free)
+ *   6. Demo template (handled by the caller when this list is exhausted)
+ * Unconfigured providers are skipped.
+ */
+export function analysisTargets(providers: Provider[] = getProviders()): ModelTarget[] {
+  return dedupe([
+    target(providers, 'groq', 0),
+    target(providers, 'groq', 1),
+    target(providers, 'nvidia', 0),
+    target(providers, 'openrouter', 0),
+    target(providers, 'openrouter', 1),
+  ]);
+}
+
+/**
+ * Chat hierarchy — speed first, still falling back across providers:
+ *   1. Groq GPT-OSS 20B
+ *   2. Groq GPT-OSS 120B
+ *   3. NVIDIA Nemotron 3.5 Lightning 30B
+ *   4. OpenRouter GLM 5.3 (free)
+ *   5. Demo responder (handled by the caller when this list is exhausted)
+ */
+export function chatTargets(providers: Provider[] = getProviders()): ModelTarget[] {
+  return dedupe([
+    target(providers, 'groq', 1),
+    target(providers, 'groq', 0),
+    target(providers, 'nvidia', 0),
+    target(providers, 'openrouter', 0),
+  ]);
+}
+
+/** True when no live provider key is configured (demo templates only). */
+export function isDemoMode(providers: Provider[] = getProviders()): boolean {
+  return !providers.some((p) => p.id !== 'demo' && p.configured);
 }

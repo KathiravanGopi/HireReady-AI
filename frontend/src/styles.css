@@ -76,13 +76,6 @@ button:disabled { cursor: not-allowed; opacity: .5; }
   text-transform: uppercase; color: var(--muted);
 }
 .masthead-actions { display: flex; align-items: center; gap: 10px; }
-.model-picker select {
-  max-width: 220px; padding: 7px 4px; border: none;
-  border-bottom: 1px solid var(--hairline); border-radius: 0;
-  background: transparent; font-size: 13.5px; color: var(--muted);
-  transition: color .2s ease, border-color .2s ease;
-}
-.model-picker select:hover, .model-picker select:focus { color: var(--ink); border-color: var(--bronze); outline: none; }
 .theme-toggle {
   display: grid; place-items: center; width: 38px; height: 38px;
   border: 1px solid var(--hairline); border-radius: 50%; background: transparent;
@@ -415,6 +408,7 @@ li.failed .step-state { color: var(--bad); }
   padding: 2px 0 2px 18px;
 }
 .chat-msg.error { border-left-color: var(--bad); color: var(--bad); }
+.chat-model { margin: 6px 0 0; font-family: var(--mono); font-size: 11px; letter-spacing: .04em; color: var(--muted); }
 .typing { display: inline-flex; gap: 5px; padding: 8px 2px; }
 .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--bronze); animation: blink 1.2s infinite; }
 .typing i:nth-child(2) { animation-delay: .18s; }
@@ -464,8 +458,7 @@ li.failed .step-state { color: var(--bad); }
 @media (max-width: 920px) {
   .masthead { padding: 18px 18px 14px; }
   .brand-sub { display: none; }
-  .model-picker select { max-width: 148px; }
-  .demo-strip { padding: 10px 18px; }
+    .demo-strip { padding: 10px 18px; }
   .hero { grid-template-columns: 1fr; gap: 24px; padding: 36px 18px 30px; }
   .layout { grid-template-columns: 1fr; }
   .input-col { position: static; border-right: none; border-bottom: 1px solid var(--hairline); padding: 28px 18px 36px; }
@@ -489,8 +482,7 @@ img, svg { max-width: 100%; }
 @media (max-width: 920px) {
   .masthead { flex-wrap: nowrap; }
   .wordmark { font-size: 25px; }
-  .model-picker select { max-width: 126px; font-size: 12.5px; }
-  .hero-stats dd { font-size: 16.5px; }
+    .hero-stats dd { font-size: 16.5px; }
   .hero-stats div { padding-right: 8px; }
   .step-state { display: none; }
 }
