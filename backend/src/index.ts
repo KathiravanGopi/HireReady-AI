@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import cors from 'cors';
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { chunkText, demoReply } from './demo.js';
@@ -25,6 +25,46 @@ app.use(
   }),
 );
 app.use(express.json({ limit: '2mb' }));
+
+/**
+ * Per-IP rate limit for the unauthenticated endpoints that spend LLM
+ * quota (or parse uploads). In-memory and per-instance: on Vercel each
+ * warm instance counts separately, so this stops casual abuse and
+ * runaway scripts, not a distributed attack. Move to a shared store
+ * (e.g. Upstash) if real abuse shows up. No new dependency on purpose.
+ */
+function rateLimit(maxPerHour: number) {
+  const hits = new Map<string, number[]>();
+  return (req: Request, res: Response, next: NextFunction) => {
+    const forwarded = req.headers['x-forwarded-for'];
+    const ip =
+      (typeof forwarded === 'string' ? forwarded.split(',')[0]?.trim() : undefined) ||
+      req.socket.remoteAddress ||
+      'unknown';
+    const now = Date.now();
+    const windowStart = now - 60 * 60 * 1000;
+    const recent = (hits.get(ip) ?? []).filter((t) => t > windowStart);
+    if (recent.length >= maxPerHour) {
+      const retryAfterSec = Math.max(1, Math.ceil(((recent[0] ?? now) + 60 * 60 * 1000 - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      return res.status(429).json({
+        error: {
+          code: 'rate_limited',
+          message: 'Too many requests from this connection. Please wait a while and try again.',
+        },
+      });
+    }
+    recent.push(now);
+    hits.set(ip, recent);
+    // Opportunistic cleanup so the map cannot grow without bound.
+    if (hits.size > 5000) {
+      for (const [key, times] of hits) {
+        if (times.every((t) => t <= windowStart)) hits.delete(key);
+      }
+    }
+    return next();
+  };
+}
 
 interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -80,7 +120,7 @@ const upload = multer({
 });
 
 /** Parse a resume PDF in memory. The file is never written to disk or stored. */
-app.post('/api/parse-resume', upload.single('resume'), async (req: Request, res: Response) => {
+app.post('/api/parse-resume', rateLimit(20), upload.single('resume'), async (req: Request, res: Response) => {
   if (!req.file) {
     return res.status(400).json({ error: { code: 'no_file', message: 'Attach a PDF resume file.' } });
   }
@@ -114,7 +154,7 @@ interface AnalyzeRequestBody {
   model?: string;
 }
 
-app.post('/api/analyze', async (req: Request, res: Response) => {
+app.post('/api/analyze', rateLimit(10), async (req: Request, res: Response) => {
   const body = req.body as AnalyzeRequestBody;
   const resumeText = typeof body.resumeText === 'string' ? body.resumeText.trim() : '';
   const jobDescription = typeof body.jobDescription === 'string' ? body.jobDescription.trim() : '';
@@ -198,7 +238,7 @@ function sendEvent(res: Response, event: string, data: unknown) {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-app.post('/api/chat', async (req: Request, res: Response) => {
+app.post('/api/chat', rateLimit(30), async (req: Request, res: Response) => {
   const body = req.body as ChatRequestBody;
   // body.provider / body.model are intentionally ignored: users don't
   // choose models, the backend walks its chat hierarchy (providers.ts).
